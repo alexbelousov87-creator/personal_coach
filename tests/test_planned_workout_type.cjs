@@ -274,6 +274,28 @@ test('December 12 restriction on threshold work does not turn easy skiing into t
  assert.equal(c.planTypeFromAssignment('60 минут легко, не допуская пороговой работы на разминке; затем 3 x 8 минут в пороговом усилии.'),'tempo');
 });
 
+test('December 19: a ban on a list of stimuli does not turn easy skiing into intervals',()=>{
+ const c=setup(),details='75–90 минут спокойной тренировки на беговых лыжах классическим или свободным стилем по выбору. Первые 15–20 минут очень легко, далее устойчивое аэробное усилие RPE 2–3/10. Основное внимание уделять технике, расслабленному скольжению и экономичности движений. На подъёмах допустимо естественное кратковременное повышение ЧСС, но без продолжительной напряжённой работы. Специальные интервальные серии, тяжёлые подъёмы и соревновательные ускорения не выполнять. При выраженной мышечной усталости сократить продолжительность до 50–60 минут. Дополнительную беговую тренировку не назначать.';
+ const d={date:'2026-12-19',focus:'Интервалы',title:'Интервальная работа',plannedWorkout:details,details,
+  intensity:'Лёгкое аэробное усилие, RPE 2–3/10; ЧСС с учётом лыжной специфики',targetDistance:'75–90 минут на лыжах; дистанция не нормируется'};
+ const fixed=c.normalizePlanDay(d,d,5);
+ assert.equal(c.plannedTypeForDay(d),'easy');
+ assert.equal(fixed.focus,'Лыжи');
+ assert.equal(fixed.title,'Лёгкая лыжная тренировка');
+ assert.equal(fixed.plannedWorkout,details);
+ assert.equal(c.plannedTypeForDay(fixed),'easy');
+ assert.equal(c.plannedIntensityTone(fixed),'easy');
+ assert.equal(c.PlanStructure.hasStrides(details),false);
+ assert.deepEqual(c.normalizePlanDay(fixed,fixed,5),fixed);
+});
+
+test('a trailing prohibition leaves the preceding prescribed work intact',()=>{
+ const c=setup();
+ assert.equal(c.planTypeFromAssignment('Лыжные интервалы 5 × 3 минуты, дополнительные подъёмы и ускорения не выполнять.'),'interval');
+ assert.equal(c.planTypeFromAssignment('60 минут легко в Z2. Пороговые блоки, интервалы и ускорения не добавлять.'),'easy');
+ assert.equal(c.planTypeFromAssignment('Лёгкий бег 60 минут. Интервальные серии не выполнять.'),'easy');
+});
+
 test('skiing mentioned as an option, prohibition, warmup or context does not take over a run',()=>{
  const c=withActual([mondayRun,skiWorkout]);
  for(const details of [

@@ -6606,6 +6606,10 @@ function normalizedPlanFocus(day, fallbackDay, details) {
   const explicitType = planTypeFromFocus(explicitFocus);
   const assignmentType = planTypeFromAssignment(`${details} ${day.intensity || ""}`);
   if (explicitType === "long" && ["easy", "recovery"].includes(assignmentType)) return explicitFocus;
+  if (assignmentType === "easy") {
+    const ski = PlanStructure.skiAssignment({details});
+    if (ski) return ski.sport === "ski" ? "Лыжи" : "SkiErg";
+  }
   if (assignmentType && !explicitType) {
     return focusForPlannedType(assignmentType);
   }
@@ -6619,6 +6623,13 @@ function normalizedPlanTitle(day, fallbackDay, focus, details) {
   const title = day.title || fallbackDay?.title || "Тренировка";
   const focusType = planTypeFromFocus(focus);
   const titleType = planTypeFromFocus(title);
+  if (focus === "Лыжи" || focus === "SkiErg") {
+    if ((titleType && titleType !== "easy") || (titleMentionsRun(title) && !PlanStructure.skiSport(title)) ||
+        (titleMentionsStrides(title) && !PlanStructure.hasStrides(details))) {
+      return focus === "Лыжи" ? "Лёгкая лыжная тренировка" : "Лёгкая тренировка на SkiErg";
+    }
+    return title;
+  }
   if (titleMentionsRun(title) && assignmentHasNoRun(details)) {
     return defaultTitleForPlannedType(focusType || "recovery", details);
   }
@@ -6664,6 +6675,7 @@ function planTypeFromAssignment(value) {
   const runningText = PlanStructure.primaryRunText(text);
   if (matchesAny(text, ["офп", "мобилити", "силов", "координац", "баланс"]) && !runningText) return "cross";
   if (assignmentHasEasyRunVolume(runningText || text)) return "easy";
+  if (/спокойн[а-я]*\s+тренировк|аэробн[а-я]*\s+усили/u.test(text) && PlanStructure.skiAssignment({details:text})) return "easy";
   if (matchesAny(text, ["восстановительный бег", "очень легко", "z1"])) return "recovery";
   if (matchesAny(text, ["легк", "легкого бега", "z1-z2", "z2", "разговорн", "аэроб"])) return "easy";
   return "";
