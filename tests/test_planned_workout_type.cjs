@@ -262,6 +262,18 @@ test('skiing and SkiErg are not interchangeable; other sports remain additional'
  for(const sport of ['AlpineSki','Downhill Skiing','горные лыжи','лыжероллеры','Roller Skiing']) assert.equal(c.PlanStructure.skiSport(sport),'');
 });
 
+test('December 12 restriction on threshold work does not turn easy skiing into tempo',()=>{
+ const w={...skiWorkout,sport:'XC_SKIING_FREESTYLE',durationMin:90};
+ const d=skiDay('60–75 минут спокойной тренировки на беговых лыжах, преимущественно Z1–Z2. На подъёмах снижать интенсивность, не допуская продолжительной пороговой работы. Не выполнять скоростные интервалы.',
+  {focus:'Темпо',intensity:'Z1–Z2',targetDistance:'60–75 минут на лыжах; километраж не нормируется'});
+ const c=withActual([w]);
+ assert.equal(c.plannedTypeForDay(d),'easy');
+ assert.equal(c.plannedTypeForDay(c.normalizePlanDay(d,d,5)),'easy');
+ assert.equal(c.groupedActualWorkoutsForPlanDay(d)[0].kind,'single');
+ assert.equal(c.evaluatePlanDayExecution(d).typeUncertain,undefined);
+ assert.equal(c.planTypeFromAssignment('60 минут легко, не допуская пороговой работы на разминке; затем 3 x 8 минут в пороговом усилии.'),'tempo');
+});
+
 test('skiing mentioned as an option, prohibition, warmup or context does not take over a run',()=>{
  const c=withActual([mondayRun,skiWorkout]);
  for(const details of [
