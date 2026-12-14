@@ -7,6 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
 function setup() {
   const context = vm.createContext({
     WorkoutComparison: require("../workout-comparison.js"),
+    PlanStructure: require("../plan-structure.js"),
     state: { profile: { maxHr: 200, targetDistance: "10k" }, workouts: [] },
     WORKOUT_TYPE_OPTIONS: ["auto", "easy", "recovery", "long", "interval", "tempo", "cross", "race"].map(v => [v, v]),
     numberOrNull: v => Number(v) || null,
@@ -20,6 +21,7 @@ function setup() {
     planTypeMatchesActual: (planned, actual) => planned === actual,
     plannedTypeLabelForDay: (d, t) => t,
     actualTypeLabel: t => t,
+    skiSportLabel: () => "",
     trustedPace: () => null,
     formatTrustedPace: () => "",
     workoutFeedbackLabel: v => v,

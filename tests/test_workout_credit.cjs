@@ -22,7 +22,7 @@ function workout(count=5, restSec=150) {
       workGroups:[{count}],recoveryGroups:[{count:count-1}],segments}};
 }
 function app(names, values={}) {
-  const context = vm.createContext({WorkoutComparison:C,...values});
+  const context = vm.createContext({WorkoutComparison:C,PlanStructure:require("../plan-structure.js"),...values});
   for (const name of names) {
     let start=source.indexOf("function "+name+"(");
     assert.ok(start>=0,name);

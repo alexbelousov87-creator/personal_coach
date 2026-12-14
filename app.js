@@ -3385,7 +3385,7 @@ async function handlePlanGridClick(event) {
     const plan = loadCurrentPlan();
     const day = plan?.days.find(day => day.date === confirmationButton.dataset.confirmPlanDay);
     const running = day && actualWorkoutsForPlanDay(day).filter(isRunningWorkout);
-    if (!day || !running.length || !["interval", "tempo", "long", "race"].includes(plannedTypeForDay(day))) return;
+    if (!day || PlanStructure.skiAssignment(day) || !running.length || !["interval", "tempo", "long", "race"].includes(plannedTypeForDay(day))) return;
     const confirmed = WorkoutComparison.confirmation(day, running);
     if (!confirm(confirmed ? "Отменить ручной зачет этой работы?" :
       "Подтвердить выполнение основной работы после проверки тренировки? Оценка нагрузки и импортированные данные останутся без изменений.")) return;
@@ -4437,6 +4437,7 @@ function keyExecutionComment(days, evaluations) {
 
 function evaluatePlanDayExecution(day) {
   const execution = evaluatePlanDayLoadAndType(day);
+  if (PlanStructure.skiAssignment(day)) return execution;
   const running = actualWorkoutsForPlanDay(day).filter(isRunningWorkout);
   const keyWork = ["interval", "tempo", "long", "race"].includes(plannedTypeForDay(day));
   const comparison = WorkoutComparison.compare(day, running);
@@ -4489,6 +4490,7 @@ function evaluatePlanDayExecution(day) {
 }
 
 function renderKeyWorkCredit(day, execution, allowAction = false) {
+  if (PlanStructure.skiAssignment(day)) return "";
   if (!["interval", "tempo", "long", "race"].includes(plannedTypeForDay(day))) return "";
   const hasRun = actualWorkoutsForPlanDay(day).some(isRunningWorkout);
   if (!hasRun) return "";
@@ -4543,6 +4545,7 @@ function evaluatePlanDayLoadAndType(day) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const plannedType = plannedTypeForDay(day);
+  const ski = PlanStructure.skiAssignment(day);
   const completionActual = planCompletionWorkoutsForDay(day);
   const expectsNoRun = planExpectsNoRun(day);
 
@@ -4571,28 +4574,33 @@ function evaluatePlanDayLoadAndType(day) {
     };
   }
 
-  const actualTypes = [...new Set(actual.map(getWorkoutType))];
+  const actualTypes = [...new Set(actual.map(workout => skiSportLabel(PlanStructure.skiSport(workout.sport)) || actualTypeLabel(getWorkoutType(workout))))];
   const actualLoad = actual.reduce((sum, workout) => sum + (Number(workout.load) || 0), 0);
   const plannedLoad = plannedLoadScoreForDay(day);
   const hasRunningActual = actual.some(isRunningWorkout);
-  const noRunViolation = expectsNoRun && hasRunningActual;
-  const typeMatched = !noRunViolation && completionActual.some((workout) => {
+  const noRunViolation = !ski && expectsNoRun && hasRunningActual;
+  const skiNeedsReview = ski && completionActual.length > 0 && (
+    ["interval", "tempo", "race"].includes(plannedType) ||
+    (plannedType === "long" && !completionActual.some(workout => actualMatchesPlannedEnvelope(day, workout)))
+  );
+  const typeMatched = ski ? completionActual.length > 0 && !skiNeedsReview : !noRunViolation && completionActual.some((workout) => {
     const classification = getWorkoutClassification(workout);
     return !classification.needsReview && planTypeMatchesActual(plannedType, classification.type, day, workout);
   });
-  const typeUncertain = !noRunViolation && !typeMatched && (
+  const typeUncertain = ski ? Boolean(skiNeedsReview) : !noRunViolation && !typeMatched && (
     completionActual.some((workout) => !getWorkoutClassification(workout).canRejectOtherTypes)
     || (!completionActual.length && actual.some((workout) => getWorkoutClassification(workout).needsReview))
   );
   const typeMismatch = !typeMatched && !typeUncertain;
   const keyCompleted = ["interval", "tempo", "long", "race"].includes(plannedType) && typeMatched;
   const typeMismatchComment = typeMismatch
-    ? `по плану ${plannedTypeLabelForDay(day, plannedType)}, по факту ${actualTypes.map(actualTypeLabel).join(", ")}`
+    ? `по плану ${plannedTypeLabelForDay(day, plannedType)}, по факту ${actualTypes.join(", ")}`
+    : skiNeedsReview ? "Вид спорта совпадает; основной объём или структура лыжного задания не подтверждены"
     : typeUncertain ? "Тип требует уточнения: имеющихся признаков недостаточно для уверенного сравнения с заданием" : "";
   const loadComment = plannedLoad ? `факт ${actualLoad} TRIMP против ориентира около ${plannedLoad}` : "";
   const joinedComment = (...parts) => parts.filter(Boolean).join("; ");
 
-  if (!completionActual.length && planTypeRequiresRunning(plannedType)) {
+  if (!completionActual.length && (ski || planTypeRequiresRunning(plannedType))) {
     return {
       show: true,
       completed: false,
@@ -4600,7 +4608,8 @@ function evaluatePlanDayLoadAndType(day) {
       typeUncertain,
       level: typeUncertain ? "uncertain" : "mismatch",
       label: typeUncertain ? "тип требует уточнения" : "есть доп. нагрузка",
-      comment: joinedComment(typeMismatchComment || `по плану ${plannedTypeLabelForDay(day, plannedType)}, по факту ${actualTypes.map(actualTypeLabel).join(", ")}`, "нагрузка учтена в TRIMP, но беговое задание не закрыто", loadComment),
+      comment: joinedComment(typeMismatchComment || `по плану ${plannedTypeLabelForDay(day, plannedType)}, по факту ${actualTypes.join(", ")}`,
+        ski ? "нагрузка учтена в TRIMP, но лыжное задание не закрыто" : "нагрузка учтена в TRIMP, но беговое задание не закрыто", loadComment),
     };
   }
 
@@ -4677,7 +4686,7 @@ function evaluatePlanDayLoadAndType(day) {
     keyCompleted,
     level: "matched",
     label: "по плану",
-    comment: "тип тренировки и нагрузка выглядят близко к заданию",
+    comment: ski ? "вид спорта и нагрузка выглядят близко к заданию" : "тип тренировки и нагрузка выглядят близко к заданию",
   };
 }
 
@@ -4733,6 +4742,12 @@ function actualMatchesPlannedEnvelope(day, workout) {
 }
 
 function plannedDurationBounds(day) {
+  const ski = PlanStructure.skiAssignment(day);
+  if (ski) {
+    const start = ski.text.search(/\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?\s*(?:мин|:\d{2})/u);
+    const range = start < 0 ? null : PlanStructure.timeRange(ski.text.slice(start));
+    return range ? {from:range.from / 60, to:range.to / 60} : null;
+  }
   const overall = PlanStructure.overallDuration(day.plannedWorkout || day.details);
   if (overall) return {from:overall.from/60,to:overall.to/60};
   const text = PlanStructure.assignmentParts(day.plannedWorkout || day.details).text;
@@ -5081,7 +5096,16 @@ function actualTypeLabel(type) {
   return plannedTypeLabel(type);
 }
 
+function skiSportLabel(sport) {
+  return sport === "ski" ? "лыжи" : sport === "skierg" ? "SkiErg" : "";
+}
+
 function plannedTypeLabelForDay(day, type) {
+  const ski = PlanStructure.skiAssignment(day);
+  if (ski) {
+    const sport = skiSportLabel(ski.sport);
+    return type === "cross" ? sport : `${sport} · ${type === "easy" ? "лёгкая работа" : plannedTypeLabel(type)}`;
+  }
   if (planExpectsNoRun(day)) return "восстановление без бега";
   return plannedTypeLabel(type);
 }
@@ -8581,6 +8605,8 @@ function actualWorkoutsForPlanDay(day) {
 
 function planCompletionWorkoutsForDay(day) {
   const actual = actualWorkoutsForPlanDay(day);
+  const ski = PlanStructure.skiAssignment(day);
+  if (ski) return actual.filter(workout => PlanStructure.skiSport(workout.sport) === ski.sport);
   const plannedType = plannedTypeForDay(day);
   if (planExpectsNoRun(day)) return actual;
   if (plannedTypeAllowsOptionalEasyRun(day)) return actual.filter(isRunningWorkout);
@@ -8601,7 +8627,7 @@ function planTypeRequiresRunning(type) {
 
 function formatActualWorkout(workout) {
   const parts = [
-    workoutTypeLabel(workout),
+    skiSportLabel(PlanStructure.skiSport(workout.sport)) || workoutTypeLabel(workout),
     workout.durationMin ? `${workout.durationMin} мин` : "",
     formatDistance(workout.distanceKm),
     formatTrustedPace(workout),

@@ -19,6 +19,40 @@
   function hasStrides(value) {
     return /(?:^|[^а-яёa-z])(?:ускорени[а-яё]*|strides)(?![а-яёa-z])/u.test(stimulusText(value));
   }
+
+  function skiSport(value) {
+    const text = String(value || "").toLowerCase().replace(/ё/g, "е").replace(/[_-]+/g, " ");
+    if (/\b(?:ski\s*erg|ski\s+ergometer)\b|лыжн[а-я]*\s+тренаж[а-я]*/u.test(text)) return "skierg";
+    if (/горн[а-я]*\s+лыж|лыжероллер|\b(?:alpine|downhill|ski\s*touring|roller\s*ski\w*|snowboard\w*)\b/u.test(text)) return "";
+    return /(?:^|[^а-я])лыж[а-я]*(?![а-я])|\b(?:skiing|ski|skis|nordicski)\b/u.test(text) ? "ski" : "";
+  }
+
+  function skiAssignment(day) {
+    const text = stimulusText(day.plannedWorkout || day.details).replace(/ё/g, "е");
+    const running = /(?:^|[^а-яa-z])(?:бег(?:а|ом|у|е)?|пробеж[а-я]*|run|running)(?![а-яa-z])/u;
+    const main = text.match(/основн[а-я]*\s+(?:работ[а-я]*|част[а-я]*|блок[а-я]*)\s*[:—-]\s*/u);
+    const prescription = main ? text.slice(main.index + main[0].length) : text;
+    const clauses = prescription.split(/[;!?\n]|\.(?!\d)|\s+\+\s+|,?\s+(?=затем\s|далее\s|дополнительно\s|а\s+после\s)/u);
+    let supplementarySki = false;
+    for (const raw of clauses) {
+      const clause = raw.trim().replace(/^(?:затем|далее)\s+/u, "");
+      const sport = skiSport(clause);
+      if (/^(?:(?:полный\s+)?отдых|день отдыха)(?![а-я])/u.test(clause)) {
+        if (!/\s+(?:или|либо)\s+/u.test(clause)) return null;
+      }
+      // A sport mentioned only as an option, restriction or warm-up does not replace the main work.
+      if (/^(?:дополнительно|допустим[а-я]*|опционально|можно|при\s|если\s|после\s+(?!размин)|перед\s|накануне\s|размин|замин|без\s+(?!бега)|не\s+(?:выполня|провод|добав|нуж|дела|на\s+лыж))/u.test(clause) ||
+          /(?:лыж[а-я]*|ski\s*erg)\s+(?:не\s+(?:выполнять|проводить|добавлять|нужен|нужны)|исключен[а-я]*|запрещен[а-я]*)/u.test(clause)) {
+        supplementarySki ||= Boolean(sport);
+        continue;
+      }
+      if (sport) return {sport, text:clause};
+      if (running.test(clause.replace(/без\s+(?:дополнительного\s+)?бега/gu, "")) || /офп|силов[а-я]*\s+(?:работ|трениров)|велосипед|плавани/u.test(clause)) return null;
+    }
+    const heading = `${day.focus || ""} ${day.title || ""}`;
+    const sport = !supplementarySki && !running.test(heading) && skiSport(heading);
+    return sport ? {sport, text:""} : null;
+  }
   // Only a prescribed run, not a strength session's warmup, can take precedence over supplementary mobility.
   function primaryRunText(value) {
     const text = stimulusText(value).replace(/ё/g, "е");
@@ -236,7 +270,7 @@
     add(s.cooldown, "cooldown", 1, 1.15);
     return result;
   }
-  const api = { stimulusText, hasStrides, primaryRunText, timeRange, assignmentParts, overallDuration, intensityTone, range, normalize, format, inputMeasure, fromDay, prescription, segments };
+  const api = { stimulusText, hasStrides, skiSport, skiAssignment, primaryRunText, timeRange, assignmentParts, overallDuration, intensityTone, range, normalize, format, inputMeasure, fromDay, prescription, segments };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PlanStructure = api;
 })(globalThis);

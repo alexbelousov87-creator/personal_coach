@@ -4,7 +4,7 @@ function setup() {
  const c=vm.createContext({matchesAny:(text,parts)=>parts.some(part=>text.includes(part)),
   PlanStructure:require('../plan-structure.js'),WorkoutComparison:require('../workout-comparison.js'),
   selectedWeekStartDate:()=>new Date('2026-10-12T07:00:00Z'),addDays:(d,n)=>new Date(d.getTime()+n*86400000)});
- const names=['plannedStimulusText','primaryPlannedStimulusText','planTypeFromFocus','planTypeFromAssignment','assignmentHasTempoStructure','assignmentHasIntervalStructure','assignmentHasEasyRunVolume','plannedTypeForDay','plannedIntensityTone',
+ const names=['plannedStimulusText','primaryPlannedStimulusText','planTypeFromFocus','planTypeFromAssignment','assignmentHasTempoStructure','assignmentHasIntervalStructure','assignmentHasEasyRunVolume','plannedTypeForDay','plannedIntensityTone','skiSportLabel','plannedTypeLabel','plannedTypeLabelForDay',
  'normalizedPlanFocus','normalizedPlanTitle','defaultTitleForPlannedType','focusForPlannedType','titleMentionsRun','titleMentionsStrides','assignmentHasNoRun','assignmentForbidsStrides','splitPlanAndActual','normalizePlanDay','structuredPlanFocus','groupedActualWorkoutsForPlanDay','planCompletionWorkoutsForDay','planExpectsNoRun','planTypeRequiresRunning','plannedTypeAllowsOptionalEasyRun','planDayComparableText','evaluatePlanDayLoadAndType','evaluatePlanDayExecution','planTypeMatchesActual','actualMatchesPlannedEnvelope','plannedDurationBounds','plannedDistanceBounds','valueWithinRange'];
  for(const name of names) {const start=source.indexOf('function '+name+'('),end=source.indexOf('\nfunction ',start+1);assert.ok(start>=0,name);vm.runInContext(source.slice(start,end<0?undefined:end),c);}
  return c;
@@ -61,7 +61,7 @@ function withActual(actual) {
  const c=setup();c.actualWorkoutsForPlanDay=()=>actual;c.workoutDedupKey=w=>w.id;c.isRunningWorkout=w=>w.sport==='Running';
  c.getWorkoutType=w=>w.sport==='Running'?'easy':'cross';
  c.getWorkoutClassification=w=>({type:c.getWorkoutType(w),confidence:'medium',needsReview:false,canRejectOtherTypes:false});
- c.plannedWorkoutSegments=()=>[];c.plannedLoadScoreForDay=()=>54;c.plannedTypeLabelForDay=(d,type)=>type;c.actualTypeLabel=type=>type;
+ c.plannedWorkoutSegments=()=>[];c.plannedLoadScoreForDay=()=>54;c.actualTypeLabel=type=>type;
  return c;
 }
 const mondayRun={id:'run',date:'2026-10-12T06:00:00Z',sport:'Running',durationMin:48,distanceKm:10.1,avgHr:139,load:60};
@@ -225,4 +225,70 @@ test('accessory unknown pauses cannot override a known normal main load assessme
  assert.equal(c.evaluatePlanDayLoadAndType({date:'2026-10-12T07:00:00Z',focus:'Кросс',details:'50 минут легко в Z2.'}).level,'matched');
  c.plannedWorkoutSegments=()=>[{kind:'recovery',unknownDuration:true}];
  assert.equal(c.evaluatePlanDayLoadAndType({date:'2026-10-12T07:00:00Z',focus:'Кросс',details:'50 минут легко в Z2.'}).loadUncertain,true);
+});
+
+const skiWorkout={id:'ski',sport:'CROSS_COUNTRY_SKIING',durationMin:91,distanceKm:20,load:60};
+const skiDay=(details,extra={})=>({date:'2026-12-12T07:00:00.000Z',details,...extra});
+
+test('easy and long skiing count as the main activity without changing the planned stimulus',()=>{
+ for(const [details,type] of [
+  ['60 минут легко на беговых лыжах в Z2.','easy'],
+  ['Длительная на лыжах, 90 минут в Z1–Z2.','long'],
+  ['Разминка 10 минут бегом. Основная работа: лыжи 80–95 минут легко.','easy'],
+ ]){
+  const w={...skiWorkout,durationMin:type==='long'?91:60},c=withActual([w]),d=skiDay(details);
+  assert.equal(c.plannedTypeForDay(d),type,details);
+  assert.equal(c.groupedActualWorkoutsForPlanDay(d)[0].kind,'single');
+  assert.match(c.plannedTypeLabelForDay(d,type),/^лыжи/);
+  const result=c.evaluatePlanDayExecution(d);
+  assert.equal(result.completed,true);assert.equal(result.level,'matched');
+  assert.equal(result.keyCompleted,type==='long');
+  assert.equal(result.structureComparison,undefined);
+ }
+});
+
+test('skiing and SkiErg are not interchangeable; other sports remain additional',()=>{
+ const erg={id:'erg',sport:'SKIERG',load:22},run={...mondayRun,load:18};
+ const d=skiDay('Лыжи 60 минут в Z2.'),c=withActual([skiWorkout,erg,run]);
+ const groups=c.groupedActualWorkoutsForPlanDay(d);
+ assert.equal(groups[0].label,'Зачет задания');assert.equal(groups[0].workouts[0].id,'ski');
+ assert.equal(groups[1].label,'Доп. нагрузка');assert.equal(groups[1].workouts.length,2);
+ assert.equal(c.evaluatePlanDayLoadAndType(d).level,'overloaded');
+ const withoutSki=withActual([erg,run]);
+ const missed=withoutSki.evaluatePlanDayLoadAndType(d);
+ assert.equal(missed.completed,false);assert.match(missed.comment,/лыжное задание не закрыто/);
+ assert.equal(c.planCompletionWorkoutsForDay(skiDay('SkiErg 35 минут легко в Z1.'))[0].id,'erg');
+ assert.equal(c.PlanStructure.skiSport('NordicSki'),'ski');
+ for(const sport of ['AlpineSki','Downhill Skiing','горные лыжи','лыжероллеры','Roller Skiing']) assert.equal(c.PlanStructure.skiSport(sport),'');
+});
+
+test('skiing mentioned as an option, prohibition, warmup or context does not take over a run',()=>{
+ const c=withActual([mondayRun,skiWorkout]);
+ for(const details of [
+  '50 минут лёгкого бега. Дополнительно можно 20 минут на лыжах.',
+  '50 минут лёгкого бега + лыжи 20 минут дополнительно.',
+  'Без лыж. 50 минут лёгкого бега в Z2.',
+  'Если снежно, можно лыжи. 50 минут легко в Z2.',
+  'Лыжи не добавлять. 50 минут легко в Z2.',
+  'Разминка 10 минут на лыжах. Основной блок: 50 минут лёгкого бега.',
+  'После вчерашних лыж. 50 минут лёгкого бега.',
+ ]) {
+  const d=skiDay(details,{focus:'Кросс'});
+  assert.equal(c.planCompletionWorkoutsForDay(d).length,1,details);
+  assert.equal(c.planCompletionWorkoutsForDay(d)[0].id,'run',details);
+ }
+ const rest=skiDay('Полный отдых. Можно 20 минут на лыжах.',{focus:'Отдых'});
+ assert.equal(c.planCompletionWorkoutsForDay(rest).length,0);
+});
+
+test('running records cannot confirm ski intervals, and too-short skiing does not confirm a long assignment',()=>{
+ const c=withActual([{...skiWorkout,durationMin:20,distanceKm:5},mondayRun]);
+ c.WorkoutComparison={compare(){throw Error('Running comparison must not evaluate skis');}};
+ for(const details of ['Лыжные интервалы: 5 × 5 минут через 2 минуты.','Длительная на лыжах 90–100 минут.']) {
+  const d=skiDay(details);
+  const result=c.evaluatePlanDayExecution(d);
+  assert.equal(result.completed,true);assert.equal(result.keyCompleted,false);
+  assert.equal(result.typeUncertain,true);
+  assert.match(result.comment,/Вид спорта совпадает/);
+ }
 });
