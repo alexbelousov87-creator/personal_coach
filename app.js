@@ -4742,14 +4742,9 @@ function actualMatchesPlannedEnvelope(day, workout) {
 }
 
 function plannedDurationBounds(day) {
-  const ski = PlanStructure.skiAssignment(day);
-  if (ski) {
-    const start = ski.text.search(/\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?\s*(?:мин|:\d{2})/u);
-    const range = start < 0 ? null : PlanStructure.timeRange(ski.text.slice(start));
-    return range ? {from:range.from / 60, to:range.to / 60} : null;
-  }
   const overall = PlanStructure.overallDuration(day.plannedWorkout || day.details);
   if (overall) return {from:overall.from/60,to:overall.to/60};
+  if (PlanStructure.skiAssignment(day)) return null;
   const text = PlanStructure.assignmentParts(day.plannedWorkout || day.details).text;
   const ranges = [...text.matchAll(/(\d{1,3})\s*[-–—]\s*(\d{1,3})\s*мин\w*/gi)]
     .map((match) => ({ from: Number(match[1]), to: Number(match[2]) }))
@@ -5023,6 +5018,7 @@ function plannedTotalDurationMinutes(text) {
 }
 
 function plannedDurationFromDistance(day) {
+  if (PlanStructure.skiAssignment(day)) return null;
   const distance = plannedDistanceKm(day);
   const pace = recentReliablePace();
   if (!distance || !pace) return null;

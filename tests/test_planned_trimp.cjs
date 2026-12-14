@@ -96,6 +96,27 @@ test('July 16 total duration does not add first and last portions to the overall
  assert.equal(c.plannedDurationMinutes(d),80);
  assert.equal(c.plannedLoadScoreForDay(d),c.plannedLoadScoreForDay({...d,title:''}));
 });
+
+test('December 13 ski TRIMP uses the full 90–110 minutes rather than the first 15–20',()=>{
+ const c=setup(),d={focus:'лыжная длительная',intensity:'Преимущественно Z1–Z2, RPE 2–3/10',
+  plannedWorkout:'90–110 минут непрерывной тренировки на беговых лыжах преимущественно в Z1–Z2, RPE 2–3/10. Первые 15–20 минут спокойно, затем поддерживать ровное аэробное усилие. При накопившейся усталости сократить продолжительность до 70–85 минут.',
+  targetDistance:'90–110 минут на лыжах; километраж не нормируется',load:'умеренная'};
+ assert.deepEqual(c.PlanStructure.overallDuration(d.plannedWorkout),{basis:'duration',from:5400,to:6600});
+ assert.equal(c.plannedDurationMinutes(d),100);
+ assert.equal(c.plannedLoadScoreForDay(d),171);
+ assert.equal(c.plannedDurationFromDistance({...d,targetDistance:'26–28 км'}),null);
+ assert.equal(c.plannedLoadScoreForDay({...d,targetDistance:'26–28 км'}),171);
+});
+
+test('ski duration accepts duration after the sport or an explicit total, but not a single phase',()=>{
+ const {PlanStructure:S}=setup();
+ assert.deepEqual(S.overallDuration('Длительная на лыжах, 90 минут в Z2.'),{basis:'duration',from:5400,to:5400});
+ assert.deepEqual(S.overallDuration('SkiErg 45–60 минут. Первые 10 минут спокойно.'),{basis:'duration',from:2700,to:3600});
+ assert.deepEqual(S.overallDuration('Общая длительность тренировки 65 минут. Основной блок: лыжные интервалы 5 × 5 минут.'),{basis:'duration',from:3900,to:3900});
+ for(const details of ['Первые 15–20 минут на лыжах спокойно.', 'Лыжные интервалы: 5 × 5 минут.', 'Разминка 20 минут на лыжах. Основная часть: 30 минут на лыжах.']) {
+  assert.equal(S.overallDuration(details),null,details);
+ }
+});
 test('an explicitly named total includes rather than adds named warmup and cooldown',()=>{
  const c=setup(),d={title:'Восстановительный день',details:'Общая длительность тренировки 60 минут. Разминка 15 минут в Z1; затем 3 x 8 минут в Z4; восстановление 3 минуты; заминка 10 минут.',intensity:'Z4'};
  assert.equal(c.plannedDurationMinutes(d),60);

@@ -46,7 +46,7 @@
         supplementarySki ||= Boolean(sport);
         continue;
       }
-      if (sport) return {sport, text:clause};
+      if (sport) return {sport, text:clause, mainBlock:Boolean(main)};
       if (running.test(clause.replace(/без\s+(?:дополнительного\s+)?бега/gu, "")) || /офп|силов[а-я]*\s+(?:работ|трениров)|велосипед|плавани/u.test(clause)) return null;
     }
     const heading = `${day.focus || ""} ${day.title || ""}`;
@@ -115,6 +115,14 @@
     const total=primary.match(/(?:всего|общая\s+длительность(?:\s+тренировки)?|общее\s+время(?:\s+тренировки)?|суммарная\s+длительность\s+тренировки|вся\s+тренировка)\s*[: -]?\s*/u);
     const explicit=total ? timeRange(primary.slice(total.index+total[0].length)) : null;
     if (explicit) return explicit;
+    const ski = skiAssignment({details:value});
+    if (ski) {
+      // An interval block or an opening portion is not the duration of the outing.
+      if (ski.mainBlock || /\d+\s*[xх×]\s*\d/u.test(ski.text)) return null;
+      const start = ski.text.search(/\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?\s*(?:мин|:\d{2})/u);
+      if (start < 0 || /первые|последние|начальн|завершающ|размин|замин|пауз|восстановлени[яе]\s*:/u.test(ski.text.slice(0, start))) return null;
+      return timeRange(ski.text.slice(start));
+    }
     const text=primaryRunText(primary);
     if (!text) return null;
     const prefix=text.match(/^[^\d]*/u)[0];
